@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     sqlite_allowed_directory: Path = Path(__file__).resolve().parents[1] / "data"
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    schema_index_hmac_key: str = Field(default="", repr=False)
     groq_api_key: str = ""
     groq_model: str = ""
     query_timeout_seconds: int = Field(default=5, ge=1, le=60)

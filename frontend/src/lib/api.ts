@@ -30,6 +30,15 @@ export type SchemaTable = {
   relationships: Array<{ from_columns: string[]; to_schema?: string | null; to_table: string; to_columns: string[] }>;
 };
 export type DatabaseSchema = { tables: SchemaTable[] };
+export type SchemaIndexResult = {
+  success: boolean;
+  connection_id: string;
+  table_count: number;
+  column_count: number;
+  relationship_count: number;
+  deleted_table_count: number;
+  schema: DatabaseSchema;
+};
 export type GeneratedSQL = { query: string; explanation: string };
 export type QueryResults = { success: boolean; columns: string[]; rows: unknown[][]; row_count: number; truncated: boolean; error: string | null; query?: string | null; explanation?: string | null; attempt_count?: number; repaired?: boolean };
 export type AgentResult = { query: string; explanation: string; columns: string[]; rows: unknown[][]; row_count: number; truncated: boolean; attempt_count: number };
@@ -64,6 +73,10 @@ async function authenticatedPost<T>(path: string, body: unknown): Promise<T> {
 
 export function inspectDatabaseSchema(connectionUrl: string) {
   return authenticatedPost<DatabaseSchema>("/api/connections/schema", { connection_url: connectionUrl });
+}
+
+export function indexDatabaseSchema(connectionUrl: string) {
+  return authenticatedPost<SchemaIndexResult>("/api/connections/schema/index", { connection_url: connectionUrl });
 }
 
 export function generateSQL(question: string, schema: DatabaseSchema, dialect: string) {

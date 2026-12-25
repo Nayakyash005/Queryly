@@ -80,6 +80,18 @@ class DatabaseSchemaResponse(BaseModel):
     tables: list[SchemaTable]
 
 
+class SchemaIndexResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    success: bool
+    connection_id: str
+    table_count: int
+    column_count: int
+    relationship_count: int
+    deleted_table_count: int
+    database_schema: DatabaseSchemaResponse = Field(alias="schema")
+
+
 class SQLGenerationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

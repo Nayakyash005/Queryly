@@ -25,6 +25,18 @@ def get_supabase_client() -> Client:
     return create_client(settings.supabase_url, settings.supabase_anon_key)
 
 
+def create_request_scoped_supabase_client(access_token: str) -> Client:
+    """Create a Supabase client whose PostgREST calls run as the user."""
+    settings = get_settings()
+    if not settings.supabase_url or not settings.supabase_anon_key:
+        raise RuntimeError("Supabase project configuration is missing.")
+    client = create_client(settings.supabase_url, settings.supabase_anon_key)
+    # Keep the publishable key as the project API key and forward the verified
+    # user's JWT separately so SECURITY INVOKER RPCs and RLS use auth.uid().
+    client.postgrest.auth(access_token)
+    return client
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict[str, Any]:

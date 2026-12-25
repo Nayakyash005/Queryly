@@ -89,7 +89,9 @@ export function DatabaseConnectionScreen({ onConnected, onProgress }: Props = {}
         await onConnected({ connectionUrl, dialect, label });
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The connection check could not be completed.");
+      setResult(null);
+      const message = caught instanceof Error ? caught.message : "The connection check could not be completed.";
+      setError(onConnected ? `Database connection succeeded, but schema indexing failed: ${message}` : message);
     } finally {
       setBusy(false);
       onProgress?.("");
@@ -101,7 +103,7 @@ export function DatabaseConnectionScreen({ onConnected, onProgress }: Props = {}
       <section className="connection-heading">
         <p className="eyebrow">YOUR PRIVATE WORKSPACE</p>
         <h1>Connect a database</h1>
-        <p>Start with a secure connection check. Your credentials are used for this test only and are never saved.</p>
+        <p>Connect securely, then index schema metadata for your Queryly account. Database credentials are never saved.</p>
       </section>
 
       <section className="connection-card" aria-labelledby="connection-form-title">
@@ -143,10 +145,10 @@ export function DatabaseConnectionScreen({ onConnected, onProgress }: Props = {}
 
           {error && <p className="form-message error-message connection-message" role="alert">{error}</p>}
           {result && <p className={`form-message connection-message ${result.success ? "success-message" : "error-message"}`} role="status">{result.message}</p>}
-          <div className="connection-submit-row"><p>Connection details are not stored.</p><button className="primary-button connection-submit" type="submit" disabled={busy}>{busy ? <><span className="spinner" /> {onConnected ? "Connecting…" : "Testing…"}</> : onConnected ? "Connect and inspect" : "Test connection"}</button></div>
+          <div className="connection-submit-row"><p>Database credentials are not stored.</p><button className="primary-button connection-submit" type="submit" disabled={busy}>{busy ? <><span className="spinner" /> {onConnected ? "Connecting…" : "Testing…"}</> : onConnected ? "Connect and inspect" : "Test connection"}</button></div>
         </form>
       </section>
-      <p className="connection-footnote"><span aria-hidden="true">⌑</span> Your database credentials stay in this session and are sent only to the Queryly API for verification.</p>
+      <p className="connection-footnote"><span aria-hidden="true">⌑</span> Credentials stay in this session. Schema metadata is stored in your Supabase account; database records are not copied.</p>
     </main>
   );
 }

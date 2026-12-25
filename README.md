@@ -1,82 +1,179 @@
 # Queryly: AI-powered Text-to-SQL Agent
 
-Queryly is a React + TypeScript frontend and FastAPI backend for an AI database assistant. It includes Supabase authentication, protected database connection and schema inspection, SQL generation, validation, and read-only query execution for SQLite, PostgreSQL, and MySQL. Database connection credentials are not persisted.
+Queryly is a React + TypeScript (Vite) application with a FastAPI backend. Users authenticate with Supabase, connect a database, inspect its schema, ask questions in plain language, review SQL, and execute read-only queries. Supported database types are SQLite, PostgreSQL, and MySQL. Queryly does not persist database connection credentials.
 
 ## Project layout
 
 ```text
-backend/app/     FastAPI application and modular service boundaries
-frontend/src/    React pages, auth UI, and Supabase client
-.env.example     Backend environment template
+backend/app/                 FastAPI routes and modular database/agent services
+backend/scripts/              Local development scripts
+backend/data/sample.db        Seeded SQLite database for local testing
+backend/tests/                Backend test suite
+frontend/src/                 React pages, workspace, API client, Supabase client
+frontend/vercel.json          SPA rewrite for direct routes and OAuth callback
+.env.example                  Backend environment template
+frontend/.env.example         Frontend Vite environment template
 ```
 
-## Configure Supabase
+## Requirements
 
-1. Create or select a Supabase project. In **Project Settings → API**, copy the Project URL and publishable key (legacy anon key also works).
-2. Copy the repository `.env.example` to `.env` and set `SUPABASE_URL` and `SUPABASE_ANON_KEY`. These are used by the backend auth client. The backend only verifies access tokens; it does not store passwords or use a service-role key.
-3. Copy `frontend/.env.example` to `frontend/.env.local` and set the same project URL and publishable key, plus the API URL if it differs from `http://localhost:8000`. Vite variables are public by design; never put a service-role or secret key in a `VITE_*` variable.
-4. In **Authentication → URL Configuration**, use `http://localhost:5173` as the local Site URL. Add these Redirect URLs:
-   - `http://localhost:5173/auth/callback` for email confirmation and OAuth.
-   - `http://localhost:5173/reset-password` for password recovery.
-   - If you access Vite as `http://127.0.0.1:5173`, add the equivalent callback and reset URLs for that host too.
+- Python 3.10 or newer
+- Node.js 20.19+ or 22.12+
+- A Supabase project for authentication
+- A Groq API key and model for SQL generation, repair, and the full agent workflow
+
+## Environment configuration
+
+Copy the root `.env.example` to `.env`. Backend settings load that root file by an absolute path, so starting Uvicorn from `backend/` does not change which `.env` is read. Environment variables configured by a host such as Render take precedence in deployment.
+
+Set these backend values:
+
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Supabase project URL used to validate access tokens |
+| `SUPABASE_ANON_KEY` | Supabase publishable key (legacy anon key is also accepted) for backend Auth verification |
+| `SCHEMA_INDEX_HMAC_KEY` | Required for persistent schema indexing; use a random secret of at least 32 bytes and keep it stable across deployments |
+| `GROQ_API_KEY` | Groq API key; required for SQL generation, repair, and Ask Queryly |
+| `GROQ_MODEL` | Groq model identifier |
+| `FRONTEND_ORIGIN` | Exact deployed frontend origin, for example `https://your-app.vercel.app` (no trailing slash) |
+| `QUERY_TIMEOUT_SECONDS` | Optional query timeout; defaults to 5 seconds |
+| `MAX_QUERY_ROWS` | Optional result limit; defaults to 500 rows |
+| `SQLITE_ALLOWED_DIRECTORY` | Optional absolute directory for allowed SQLite files; defaults to `backend/data` |
+
+`DATABASE_URL` is optional and is not used for user-supplied database connections. Queryly creates a temporary engine per operation and disposes it afterwards.
+
+Generate the schema identity key once with `python -c "import secrets; print(secrets.token_hex(32))"`. Set the same value in local backend configuration and Render. Changing it later generates different connection IDs, so existing schema indexes will no longer be selected by reconnections.
+
+Copy `frontend/.env.example` to `frontend/.env.local` and set:
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Same Supabase project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key (legacy anon key is also accepted) |
+| `VITE_API_BASE_URL` | Backend origin; defaults to `http://localhost:8000` locally |
+
+Vite variables are visible in the browser bundle. Never put a Supabase secret/service-role key, Groq key, database password, or other private credential in a `VITE_*` variable.
+
+## Supabase authentication setup
+
+In Supabase **Authentication > URL Configuration**, set the local Site URL to `http://localhost:5173`. Add the following Redirect URLs:
+
+- `http://localhost:5173/auth/callback`
+- `http://localhost:5173/reset-password`
+- The production frontend equivalents, such as `https://your-app.vercel.app/auth/callback` and `https://your-app.vercel.app/reset-password`
+- If using `http://127.0.0.1:5173`, add its callback and reset URLs too
+
+The app uses `/auth/callback` for OAuth and email confirmation and `/reset-password` for recovery. The callback handles the Supabase PKCE code and returns authenticated users to `/app`. Vercel's `frontend/vercel.json` rewrites direct route requests to the SPA entry point.
 
 ### Google OAuth
 
-1. In Google Cloud Console, configure the OAuth consent screen and create a **Web application** OAuth client.
-2. Add `http://localhost:5173` under **Authorized JavaScript origins**.
-3. Copy the exact callback URL displayed in Supabase under **Authentication → Providers → Google** (typically `https://<project-ref>.supabase.co/auth/v1/callback`) into Google's **Authorized redirect URIs**.
-4. Enable Google under Supabase's Google provider settings and enter the Google client ID and client secret there. The secret stays in Supabase and is never sent to this frontend or API.
+1. Create a **Web application** OAuth client in Google Cloud Console.
+2. Add local and production frontend origins under **Authorized JavaScript origins**.
+3. In Supabase **Authentication > Providers > Google**, enable Google and enter the Google client ID and client secret.
+4. Copy Supabase's callback URI shown in the Google provider settings (typically `https://<project-ref>.supabase.co/auth/v1/callback`) into Google's **Authorized redirect URIs**.
 
-### Email confirmation and password recovery
-
-Email/password signup sends users to `/auth/callback` when confirmation is required. Keep **Confirm email** enabled under **Authentication → Providers → Email** for verified email signups. Configure SMTP under **Project Settings → Authentication → SMTP Settings** for production delivery; the built-in mail service is intended for development and has delivery limits.
-
-The forgot-password flow requests a Supabase recovery email with redirect URL `/reset-password`. The user then chooses a new password on that page. Ensure the exact URL is in Supabase's Redirect URLs list. Supabase's email templates should retain their recovery link and redirect behavior.
+The Google client secret remains in Supabase; it is not added to the frontend or this API. Enable email confirmation under Supabase's Email provider if required. Configure SMTP for production email delivery; Supabase's built-in mail service is intended for development and has delivery limits.
 
 ## Run locally
 
-Use Python 3.10+ and Node.js 20+.
+From the repository root, start the backend in one terminal:
 
-Backend terminal, from the repository root:
-
-```bash
+```powershell
 cd backend
 python -m venv .venv
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Frontend terminal, from the repository root:
+On macOS/Linux, activate with `source .venv/bin/activate` instead. Then start the frontend in another terminal:
 
-```bash
+```powershell
 cd frontend
-Copy-Item .env.example .env.local # PowerShell; edit the values before use
+Copy-Item .env.example .env.local
+# Edit .env.local with your Supabase values
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. The API health check is `http://localhost:8000/health`; the protected user endpoint is `http://localhost:8000/api/auth/me` and requires `Authorization: Bearer <Supabase access token>`.
+Open `http://localhost:5173`. The API health endpoint is `http://localhost:8000/health`; API documentation is at `http://localhost:8000/docs`.
 
-## Test a database connection
+For a Render deployment, configure the backend environment variables in the Render dashboard. Set `FRONTEND_ORIGIN` to the exact deployed Vercel origin without a trailing slash, and set the frontend's `VITE_API_BASE_URL` to the deployed API origin. CORS permits that configured origin plus local Vite origins. Redeploy the frontend after changing Vite environment variables.
 
-The protected `POST /api/connections/test` endpoint accepts `{"connection_url":"..."}` and runs only `SELECT 1`. It never stores the URL. PostgreSQL and MySQL must use hosts that resolve only to public IP addresses; the resolved address is pinned for the connection and encrypted transport is required. Private, loopback, link-local, and reserved targets are blocked. MySQL URLs use SQLAlchemy's `mysql+pymysql` dialect; install `backend/requirements.txt` to include the PyMySQL driver.
+## Database workflow
 
-SQLite accepts in-memory URLs such as `sqlite+pysqlite:///:memory:`. File URLs are read-only and must point to an existing file under `backend/data` by default. To use a different trusted local directory, configure `SQLITE_ALLOWED_DIRECTORY` for the backend. The endpoint will not create a missing SQLite file.
+The authenticated workspace supports:
 
-These are local-development safeguards, not a complete production network boundary. A deployed service should also apply outbound firewall rules and an explicit database-host allowlist; public IP checks cannot prevent access to every publicly exposed internal service. Do not persist user credentials until a dedicated secret-storage design is in place.
+1. **Connect, inspect, and index**: tests the connection, then the protected `POST /api/connections/schema/index` endpoint inspects and transactionally refreshes schema tables, columns, primary keys, and foreign-key relationships in Supabase. The endpoint returns indexing counts; failures are reported instead of claiming success. The existing `POST /api/connections/schema` inspection endpoint remains available.
+2. **Generate SQL**: asks Groq for one schema-grounded query and explanation; this action does not execute it.
+3. **Run query**: executes the SQL currently shown in the editor after backend validation. Repairable SQL errors can trigger up to three repair attempts when the question is available. Every repaired query is validated before it can run.
+4. **Ask Queryly**: streams progress stages while the agent inspects the schema, drafts SQL, validates, executes, and repairs eligible SQL errors (up to three repair attempts).
+5. **Export results**: after a successful query returns rows, **Download as Excel** exports the returned columns and rows to an `.xlsx` file. If the backend row limit truncated results, the export contains only the rows returned by the API.
 
-Run backend tests from `backend/` after installing `requirements-dev.txt`:
+Query execution is read-only and restricted to one `SELECT` statement. SQL is validated against the inspected schema before execution. Query timeouts and maximum returned rows are configurable as described above.
 
-```bash
+Schema index identity is an HMAC-derived UUID scoped to the authenticated user. It includes the normalized database dialect and identity coordinates (host, port, database, username; or the canonical SQLite path) and excludes the password. Password changes reuse the index. Changing host, port, database, username, or SQLite path creates a separate connection index; old indexes remain associated with the prior identity. The HMAC key must remain stable across backend instances. Supabase persistence uses the caller's verified JWT with the already-applied `public.refresh_schema_index(uuid, jsonb)` RPC and its user-scoped RLS policies. Queryly does not store the connection URL or database credentials.
+
+### Supported connections and safeguards
+
+- **SQLite**: in-memory mode is a temporary, empty connectivity check. It is disposed after the check and is not suitable for querying persistent sample data. File mode accepts only existing database files inside `SQLITE_ALLOWED_DIRECTORY` (default `backend/data`) and opens them read-only.
+- **PostgreSQL**: SQLAlchemy `psycopg` driver, public host validation, DNS address pinning, TLS required, connection and statement timeouts.
+- **MySQL**: SQLAlchemy `mysql+pymysql` driver, public host validation, DNS address pinning, TLS required, and connection/query timeouts.
+
+PostgreSQL and MySQL connections reject loopback, private, local, and reserved IP addresses. The backend validates DNS results and pins the selected public address to reduce DNS-rebinding risk. When DNS has both IPv4 and IPv6 results, it prefers IPv4; IPv6-only hosts require a runtime that can reach IPv6. For example, a Supabase direct PostgreSQL endpoint is IPv6 by default; use Supabase's shared session pooler from IPv4-only hosting such as Render.
+
+These checks are local-development safeguards, not a complete production network boundary. A deployed service should also use outbound firewall rules and an explicit database-host allowlist. Do not persist user credentials until a dedicated secret-storage design is in place.
+
+### Seed the sample SQLite database
+
+The seed script creates `backend/data/sample.db` with fictional customers, products, orders, and order items, plus primary keys, foreign keys, constraints, and indexes. It is safe to rerun and refreshes the deterministic sample records.
+
+From the repository root:
+
+```powershell
+python backend/scripts/create_sample_db.py
+```
+
+In Queryly, choose SQLite > Existing file and enter `sample.db` (the file path is relative to the configured SQLite data directory). The sample file is for local development and is not a production data source.
+
+## API overview
+
+All endpoints below except `/health` require `Authorization: Bearer <Supabase access token>`:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness check |
+| `GET` | `/api/auth/me` | Return basic information from the verified Supabase user claims |
+| `POST` | `/api/connections/test` | Test a database connection with `SELECT 1` |
+| `POST` | `/api/connections/schema` | Inspect the database schema |
+| `POST` | `/api/connections/schema/index` | Inspect and transactionally refresh the authenticated user's persistent schema index |
+| `POST` | `/api/query/generate` | Generate SQL only |
+| `POST` | `/api/query/execute` | Validate and run a read-only query; can repair eligible SQL errors when a question is supplied |
+| `POST` | `/api/query/execute/stream` | Stream Run Query validation, execution, and repair progress events |
+| `POST` | `/api/query/agent` | Stream the full Ask Queryly workflow and final results |
+
+## Tests and production build
+
+Backend tests:
+
+```powershell
+cd backend
 pip install -r requirements-dev.txt
 python -m pytest
 ```
 
+Frontend TypeScript check and production build:
+
+```powershell
+cd frontend
+npm install
+npm run build
+```
+
 ## Security notes
 
-- Passwords are handled by Supabase Auth and are never stored by this application.
-- The browser uses only the Supabase publishable/anon key. Never expose a Supabase secret or service-role key in frontend environment variables.
-- The API verifies bearer tokens with Supabase's verified JWT claims endpoint before returning user identity fields.
-- Keep `.env` and `frontend/.env.local` out of version control.
+- Supabase Auth manages passwords and users; Queryly does not store plaintext passwords or manually insert users.
+- The frontend uses only a Supabase publishable/anon key. Never expose a service-role or secret key in frontend code or environment variables.
+- FastAPI verifies bearer tokens with Supabase Auth before protected API operations. User IDs in request bodies are not used as proof of identity.
+- Database connection URLs are treated as secrets, are not logged in full, are not persisted, and temporary SQLAlchemy engines are disposed after use.
+- Keep `.env`, `frontend/.env`, and `frontend/.env.local` out of version control.

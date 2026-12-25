@@ -11,6 +11,7 @@ from app.auth import get_current_user
 from app.models import AuthUserResponse, HealthResponse
 from app.connections import router as connections_router
 from app.schema_inspector import router as schema_router
+from app.schema_indexer import router as schema_index_router
 from app.query_executor import router as query_router
 from app.sql_generator import router as generation_router
 from app.agent import router as agent_router
@@ -37,6 +38,7 @@ def configure_cors(app: FastAPI, frontend_origin: str) -> None:
 app = FastAPI(title=settings.app_name)
 app.include_router(connections_router)
 app.include_router(schema_router)
+app.include_router(schema_index_router)
 app.include_router(query_router)
 app.include_router(generation_router)
 app.include_router(agent_router)
@@ -49,6 +51,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     if request.url.path in {
         "/api/connections/test",
         "/api/connections/schema",
+        "/api/connections/schema/index",
         "/api/query/execute",
         "/api/query/agent",
     }:

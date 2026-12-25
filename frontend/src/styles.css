@@ -28,6 +28,7 @@
 .status-error .stage-marker,.stage-sql_error.status-active .stage-marker{background:#f6d7d3;color:#a43e36}
 .status-recovered{border-color:#b9d9bf;background:#eff8f0;color:#34764a;box-shadow:0 3px 12px #37644712}
 .status-recovered .stage-marker{background:#d8eddd;color:#2f7947;transform:scale(1.06)}
+.schema-index-status{display:flex;align-items:center;gap:8px;margin:-4px 0 0;padding:10px 12px;border:1px solid #dcebdd;border-radius:7px;background:#f4faf4;color:#477452;font-size:10px;line-height:1.5}.schema-index-status span{font-weight:800}
 @keyframes stage-enter{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes stage-pulse{0%,100%{box-shadow:0 0 0 0 #6ca87900}50%{box-shadow:0 0 0 5px #6ca87924}}
 @media(prefers-reduced-motion:reduce){.agent-stage,.stage-marker,.status-active .stage-marker{animation:none;transition:none}}

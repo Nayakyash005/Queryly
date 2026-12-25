@@ -6,7 +6,7 @@ import {
 import {
   executeSQLWithProgress,
   generateSQL,
-  inspectDatabaseSchema,
+  indexDatabaseSchema,
   runAgent,
   type DatabaseSchema,
   type QueryResults,
@@ -15,6 +15,7 @@ import {
 type Progress =
   | "Connecting"
   | "Inspecting schema"
+  | "Indexing schema"
   | "Generating SQL"
   | "Validating query"
   | "Executing query"
@@ -32,6 +33,7 @@ type VisibleStage = { stage: string; label: string; status: StageStatus };
 export function QueryWorkspace() {
   const [connection, setConnection] = useState<ConnectedDatabase | null>(null);
   const [schema, setSchema] = useState<DatabaseSchema | null>(null);
+  const [schemaIndexSummary, setSchemaIndexSummary] = useState("");
   const [selectedTable, setSelectedTable] = useState("");
   const [question, setQuestion] = useState("");
   const [sql, setSql] = useState("");
@@ -82,11 +84,16 @@ export function QueryWorkspace() {
   };
 
   const connect = async (next: ConnectedDatabase) => {
-    setProgress("Inspecting schema");
+    setProgress("Indexing schema");
     setError("");
-    const inspected = await inspectDatabaseSchema(next.connectionUrl);
+    setSchemaIndexSummary("");
+    const indexed = await indexDatabaseSchema(next.connectionUrl);
+    const inspected = indexed.schema;
     setConnection(next);
     setSchema(inspected);
+    setSchemaIndexSummary(
+      `Schema indexed: ${indexed.table_count} tables, ${indexed.column_count} columns, and ${indexed.relationship_count} relationships.`,
+    );
     setSelectedTable(inspected.tables[0]?.name || "");
     setQuestion("");
     setSql("");
@@ -308,6 +315,7 @@ export function QueryWorkspace() {
             onClick={() => {
               setConnection(null);
               setSchema(null);
+              setSchemaIndexSummary("");
               setResults(null);
               setSql("");
               setError("");
@@ -399,6 +407,11 @@ export function QueryWorkspace() {
             {schema.tables.length === 1 ? "table" : "tables"} inspected
           </span>
         </div>
+        {schemaIndexSummary && (
+          <p className="schema-index-status" role="status">
+            <span aria-hidden="true">✓</span> {schemaIndexSummary}
+          </p>
+        )}
         <section className="workspace-card question-card">
           <label htmlFor="data-question">YOUR QUESTION</label>
           <textarea
