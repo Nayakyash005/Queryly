@@ -92,6 +92,46 @@ class SchemaIndexResponse(BaseModel):
     database_schema: DatabaseSchemaResponse = Field(alias="schema")
 
 
+class PersistedSchemaColumn(BaseModel):
+    id: str
+    table_id: str
+    column_name: str
+    data_type: str
+    description: str | None = None
+    is_nullable: bool
+    is_primary_key: bool
+    ordinal_position: int
+    primary_key_position: int | None = None
+    primary_key_name: str | None = None
+
+
+class PersistedSchemaTable(BaseModel):
+    id: str
+    table_name: str
+    schema_name: str | None = None
+    description: str | None = None
+    primary_key_name: str | None = None
+    primary_key_columns: list[str] = Field(default_factory=list)
+    columns: list[PersistedSchemaColumn] = Field(default_factory=list)
+
+
+class PersistedSchemaRelationship(BaseModel):
+    id: str
+    source_table_id: str
+    source_column: str
+    target_table_id: str
+    target_column: str
+    constraint_name: str | None = None
+    on_delete: str | None = None
+    ordinal_position: int | None = None
+
+
+class PersistedSchemaResponse(BaseModel):
+    connection_id: str
+    tables: list[PersistedSchemaTable] = Field(default_factory=list)
+    relationships: list[PersistedSchemaRelationship] = Field(default_factory=list)
+
+
 class SQLGenerationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
